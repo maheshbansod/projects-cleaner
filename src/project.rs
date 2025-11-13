@@ -1,7 +1,7 @@
-use std::path::Path;
-use std::fs;
-use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::Path;
+use std::time::SystemTime;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ProjectType {
@@ -26,13 +26,13 @@ impl Project {
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
-        
+
         let project_type = Self::detect_project_type(path_obj);
-        
+
         let last_modified = fs::metadata(path_obj)
             .and_then(|metadata| metadata.modified())
             .unwrap_or(SystemTime::UNIX_EPOCH);
-        
+
         Self {
             path: path.to_string(),
             name,
@@ -40,7 +40,7 @@ impl Project {
             last_modified,
         }
     }
-    
+
     fn detect_project_type(path: &Path) -> ProjectType {
         if path.join("Cargo.toml").exists() {
             ProjectType::Rust
@@ -50,7 +50,7 @@ impl Project {
             ProjectType::Unknown
         }
     }
-    
+
     pub fn is_valid_project(&self) -> bool {
         self.project_type != ProjectType::Unknown
     }
