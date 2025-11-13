@@ -44,6 +44,8 @@ pub struct App {
     pub selected_asset: usize,
     pub mode: AppMode,
     pub list_state: ListState,
+    pub sort_order: SortOrder,
+    pub selected_sort_option: usize,
 }
 
 #[derive(Debug, PartialEq)]
@@ -51,6 +53,15 @@ pub enum AppMode {
     ProjectSelection,
     AssetSelection,
     Confirmation,
+    SortMenu,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum SortOrder {
+    LastModifiedAsc,
+    LastModifiedDesc,
+    SizeAsc,
+    SizeDesc,
 }
 
 impl App {
@@ -61,7 +72,10 @@ impl App {
             selected_asset: 0,
             mode: AppMode::ProjectSelection,
             list_state: ListState::default(),
+            sort_order: SortOrder::LastModifiedAsc,
+            selected_sort_option: 0,
         };
+        app.apply_sorting();
         app.list_state.select(Some(0));
         app
     }
@@ -167,6 +181,28 @@ impl App {
 
         result
     }
+
+    pub fn apply_sorting(&mut self) {
+        match self.sort_order {
+            SortOrder::LastModifiedAsc => {
+                self.projects
+                    .sort_by(|a, b| a.project.last_modified.cmp(&b.project.last_modified));
+            }
+            SortOrder::LastModifiedDesc => {
+                self.projects
+                    .sort_by(|a, b| b.project.last_modified.cmp(&a.project.last_modified));
+            }
+            SortOrder::SizeAsc => {
+                self.projects
+                    .sort_by(|a, b| a.total_size.cmp(&b.total_size));
+            }
+            SortOrder::SizeDesc => {
+                self.projects
+                    .sort_by(|a, b| b.total_size.cmp(&a.total_size));
+            }
+        }
+        self.selected_project = 0;
+    }
 }
 
 pub fn run_ui(projects: Vec<ProjectWithAssets>) -> Result<Vec<(String, Vec<String>)>> {
@@ -191,6 +227,15 @@ pub fn run_ui(projects: Vec<ProjectWithAssets>) -> Result<Vec<(String, Vec<Strin
                         if app.has_selected_projects() {
                             app.mode = AppMode::Confirmation;
                         }
+                    }
+                    KeyCode::Char('s') => {
+                        app.mode = AppMode::SortMenu;
+                        app.selected_sort_option = match app.sort_order {
+                            SortOrder::LastModifiedAsc => 0,
+                            SortOrder::LastModifiedDesc => 1,
+                            SortOrder::SizeAsc => 2,
+                            SortOrder::SizeDesc => 3,
+                        };
                     }
                     KeyCode::Char('q') => break,
                     _ => {}
@@ -225,6 +270,32 @@ pub fn run_ui(projects: Vec<ProjectWithAssets>) -> Result<Vec<(String, Vec<Strin
                     KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
                         app.mode = AppMode::AssetSelection;
                     }
+                    _ => {}
+                },
+                AppMode::SortMenu => match key.code {
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        app.selected_sort_option = if app.selected_sort_option == 0 {
+                            3
+                        } else {
+                            app.selected_sort_option - 1
+                        };
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        app.selected_sort_option = (app.selected_sort_option + 1) % 4;
+                    }
+                    KeyCode::Enter => {
+                        app.sort_order = match app.selected_sort_option {
+                            0 => SortOrder::LastModifiedAsc,
+                            1 => SortOrder::LastModifiedDesc,
+                            2 => SortOrder::SizeAsc,
+                            3 => SortOrder::SizeDesc,
+                            _ => app.sort_order.clone(),
+                        };
+                        app.apply_sorting();
+                        app.mode = AppMode::ProjectSelection;
+                    }
+                    KeyCode::Esc => app.mode = AppMode::ProjectSelection,
+                    KeyCode::Char('q') => break,
                     _ => {}
                 },
             }
@@ -265,6 +336,7 @@ fn ui(f: &mut Frame, app: &mut App) {
         AppMode::ProjectSelection => render_project_selection(f, app, chunks[1]),
         AppMode::AssetSelection => render_asset_selection(f, app, chunks[1]),
         AppMode::Confirmation => render_confirmation(f, app, chunks[1]),
+        AppMode::SortMenu => render_sort_menu(f, app, chunks[1]),
     }
 
     render_help(f, app, chunks[2]);
@@ -474,15 +546,64 @@ fn render_confirmation(f: &mut Frame, app: &mut App, area: Rect) {
     f.render_widget(paragraph, area);
 }
 
+fn render_sort_menu(f: &mut Frame, app: &mut App, area: Rect) {
+    let sort_options = [
+        "Last Modified (Oldest First)",
+        "Last Modified (Newest First)",
+        "Size (Smallest First)",
+        "Size (Largest First)",
+    ];
+
+    let items: Vec<ListItem> = sort_options
+        .iter()
+        .enumerate()
+        .map(|(i, option)| {
+            let style = if i == app.selected_sort_option {
+                Style::default().fg(Color::Black).bg(Color::Cyan)
+            } else {
+                Style::default()
+            };
+
+            let marker = if i == app.selected_sort_option {
+                "▶ "
+            } else {
+                "  "
+            };
+            let current = match (i, app.sort_order.clone()) {
+                (0, SortOrder::LastModifiedAsc) => " ✓",
+                (1, SortOrder::LastModifiedDesc) => " ✓",
+                (2, SortOrder::SizeAsc) => " ✓",
+                (3, SortOrder::SizeDesc) => " ✓",
+                _ => "",
+            };
+
+            let content = vec![
+                Span::styled(marker, Style::default().fg(Color::Yellow)),
+                Span::styled(*option, style),
+                Span::styled(current, Style::default().fg(Color::Green)),
+            ];
+
+            ListItem::new(Line::from(content))
+        })
+        .collect();
+
+    let list = List::new(items).block(Block::default().borders(Borders::ALL).title("Sort By"));
+
+    let mut list_state = ListState::default();
+    list_state.select(Some(app.selected_sort_option));
+    f.render_stateful_widget(list, area, &mut list_state);
+}
+
 fn render_help(f: &mut Frame, app: &App, area: Rect) {
     let help_text = match app.mode {
         AppMode::ProjectSelection => {
-            "↑/k ↓/j - Navigate | Space/Enter - Toggle Project | c - Confirm | q - Quit"
+            "↑/k ↓/j - Navigate | Space/Enter - Toggle Project | c - Confirm | s - Sort | q - Quit"
         }
         AppMode::AssetSelection => {
             "↑/k ↓/j - Navigate | Space - Toggle | a - All | d - None | Enter - Confirm | Esc - Back | q - Quit"
         }
         AppMode::Confirmation => "y - Yes | n/ESC - No",
+        AppMode::SortMenu => "↑/k ↓/j - Navigate | Enter - Select | Esc - Back | q - Quit",
     };
 
     let help = Paragraph::new(help_text)

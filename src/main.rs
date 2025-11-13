@@ -34,7 +34,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    let mut projects_with_assets: Vec<ProjectWithAssets> = projects
+    let projects_with_assets: Vec<ProjectWithAssets> = projects
         .into_par_iter()
         .filter_map(|project| {
             let project_name = project.name.clone();
@@ -54,8 +54,8 @@ fn main() -> Result<()> {
         })
         .collect();
 
-    // Sort projects by last modified (oldest first)
-    projects_with_assets.sort_by(|a, b| a.project.last_modified.cmp(&b.project.last_modified));
+    // Initial sorting will be handled by the App struct
+    // projects_with_assets.sort_by(|a, b| a.project.last_modified.cmp(&b.project.last_modified));
 
     if projects_with_assets.is_empty() {
         println!("No build assets found in any projects.");
