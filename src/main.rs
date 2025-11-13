@@ -8,6 +8,7 @@ use assets::ProjectWithAssets;
 use clap::Parser;
 use cleanup::cleanup_assets;
 use project::Project;
+use rayon::prelude::*;
 use std::path::Path;
 use tui::run_ui;
 use walkdir::WalkDir;
@@ -33,20 +34,25 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    let mut projects_with_assets = Vec::new();
-    for project in projects {
-        let project_name = project.name.clone();
-        match ProjectWithAssets::new(project) {
-            Ok(project_with_assets) => {
-                if !project_with_assets.assets.is_empty() {
-                    projects_with_assets.push(project_with_assets);
+    let mut projects_with_assets: Vec<ProjectWithAssets> = projects
+        .into_par_iter()
+        .filter_map(|project| {
+            let project_name = project.name.clone();
+            match ProjectWithAssets::new(project) {
+                Ok(project_with_assets) => {
+                    if !project_with_assets.assets.is_empty() {
+                        Some(project_with_assets)
+                    } else {
+                        None
+                    }
+                }
+                Err(e) => {
+                    eprintln!("Error scanning project {}: {}", project_name, e);
+                    None
                 }
             }
-            Err(e) => {
-                eprintln!("Error scanning project {}: {}", project_name, e);
-            }
-        }
-    }
+        })
+        .collect();
 
     // Sort projects by last modified (oldest first)
     projects_with_assets.sort_by(|a, b| a.project.last_modified.cmp(&b.project.last_modified));
@@ -70,7 +76,6 @@ fn main() -> Result<()> {
 }
 
 fn scan_directory(directory: &str) -> Result<Vec<Project>> {
-    let mut projects = Vec::new();
     let dir_path = Path::new(directory);
 
     if !dir_path.exists() {
@@ -81,24 +86,16 @@ fn scan_directory(directory: &str) -> Result<Vec<Project>> {
         return Err(anyhow::anyhow!("Path is not a directory: {}", directory));
     }
 
-    for entry in WalkDir::new(dir_path)
+    let projects: Vec<Project> = WalkDir::new(dir_path)
         .max_depth(1)
         .into_iter()
         .filter_map(|e| e.ok())
-    {
-        let path = entry.path();
-
-        if path == dir_path {
-            continue;
-        }
-
-        if path.is_dir() {
-            let project = Project::new(&path.to_string_lossy());
-            if project.is_valid_project() {
-                projects.push(project);
-            }
-        }
-    }
+        .filter(|entry| entry.path() != dir_path && entry.path().is_dir())
+        .collect::<Vec<_>>()
+        .par_iter()
+        .map(|entry| Project::new(&entry.path().to_string_lossy()))
+        .filter(|project| project.is_valid_project())
+        .collect();
 
     Ok(projects)
 }

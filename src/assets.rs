@@ -1,5 +1,6 @@
 use crate::project::{Project, ProjectType};
 use anyhow::Result;
+use rayon::prelude::*;
 use std::path::Path;
 use walkdir::WalkDir;
 
@@ -59,15 +60,13 @@ impl ProjectWithAssets {
     }
 
     fn calculate_dir_size(dir: &Path) -> Result<u64> {
-        let mut total_size = 0u64;
-
-        for entry in WalkDir::new(dir).into_iter().filter_map(|e| e.ok()) {
-            if entry.file_type().is_file()
-                && let Ok(metadata) = entry.metadata()
-            {
-                total_size += metadata.len();
-            }
-        }
+        let total_size = WalkDir::new(dir)
+            .into_iter()
+            .par_bridge()
+            .filter_map(|e| e.ok())
+            .filter(|entry| entry.file_type().is_file())
+            .map(|entry| entry.metadata().map(|m| m.len()).unwrap_or(0))
+            .sum();
 
         Ok(total_size)
     }
